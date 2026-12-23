@@ -128,7 +128,7 @@ def test_suppression_efface_tout(comptes, tmp_path):
 def test_suppression_exige_le_mot_de_passe(comptes):
     a = comptes.inscrire("bob", MDP)
     for _ in range(ECHECS_MAX):
-        with pytest.raises(ErreurCompte):
+        with pytest.raises(ErreurCompte, match="^Mot de passe incorrect"):
             comptes.supprimer(a, "mauvais-mdp")
     with pytest.raises(ErreurCompte, match="15 minutes"):
         comptes.supprimer(a, MDP)

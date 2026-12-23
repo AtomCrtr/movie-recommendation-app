@@ -125,6 +125,9 @@ class Comptes:
             raise ErreurCompte("Ce nom d'utilisateur existe déjà.") from None
 
     def connecter(self, nom, mot_de_passe):
+        return self._verifier(nom, mot_de_passe, "Nom d'utilisateur ou mot de passe incorrect.")
+
+    def _verifier(self, nom, mot_de_passe, refus):
         cle = _nom_propre(nom[:200]).casefold()
         self._reserver_essai(cle)
         with self._base() as base:
@@ -134,7 +137,7 @@ class Comptes:
         # Même calcul si le compte n'existe pas, pour ne pas le révéler par la durée.
         ident, nom_affiche, sel, attendue = ligne or (None, "", self._sel_factice, b"")
         if not hmac.compare_digest(_empreinte(mot_de_passe, sel), attendue):
-            raise ErreurCompte("Nom d'utilisateur ou mot de passe incorrect.")
+            raise ErreurCompte(refus)
         with self._base() as base:
             base.execute("DELETE FROM echecs WHERE cle = ?", (cle,))
         return Utilisateur(ident, nom_affiche)
@@ -146,7 +149,8 @@ class Comptes:
 
     def supprimer(self, utilisateur, mot_de_passe):
         """Efface le compte, ses listes et ses avis, après vérification du mot de passe."""
-        if self.connecter(utilisateur.nom, mot_de_passe).id != utilisateur.id:
+        verifie = self._verifier(utilisateur.nom, mot_de_passe, "Mot de passe incorrect.")
+        if verifie.id != utilisateur.id:
             raise ErreurCompte("Ce compte n'existe plus.")
         with self._base() as base:
             # Les listes et avis suivent (ON DELETE CASCADE).

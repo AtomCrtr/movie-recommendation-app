@@ -35,9 +35,10 @@ st.markdown(
     """
     <style>
     body { font-family: 'Arial', sans-serif; background-color: #f5f5f5; }
-    h1 { color: #FF5733; text-align: center; white-space: nowrap; }
+    h1 { color: #FF5733; text-align: center; }
+    @media (max-width: 640px) { h1 { font-size: 1.9rem !important; } }
     [data-testid="stSidebar"] { background-color: #FFD700; border-radius: 10px; padding: 20px; }
-    [data-testid="stSidebar"] h1 { color: black !important; white-space: normal; }
+    [data-testid="stSidebar"] h1 { color: black !important; }
     .poster { text-align: center; margin: 20px auto; }
     .poster img {
         border-radius: 15px;
@@ -132,7 +133,10 @@ def echapper(texte):
 
 
 def carte(titre, annee, affiche, **details):
-    """Carte d'un film. Tous les textes sont échappés, car ils viennent de l'extérieur."""
+    """Carte d'un film ; le texte passe sous l'affiche sur téléphone.
+
+    Tous les textes sont échappés, car ils viennent de l'extérieur.
+    """
     url = url_affiche(affiche)
     image = (
         f"<img src='{url}' alt='Affiche' style='border-radius: 10px; max-width: 200px; height: auto;'>"
@@ -145,9 +149,9 @@ def carte(titre, annee, affiche, **details):
     )
     st.html(
         f"""
-        <div style='display: flex; align-items: center; background-color: #f0f0f0; color: #31333F; border-radius: 10px; padding: 15px; margin-bottom: 20px;'>
-            <div style='flex: 1; text-align: center;'>{image}</div>
-            <div style='flex: 2; padding-left: 20px;'>
+        <div style='display: flex; flex-wrap: wrap; align-items: center; background-color: #f0f0f0; color: #31333F; border-radius: 10px; padding: 15px; margin-bottom: 20px;'>
+            <div style='flex: 1; min-width: 200px; text-align: center;'>{image}</div>
+            <div style='flex: 2; min-width: 240px; padding-left: 20px;'>
                 <h2 style='color: #FF5733; margin-bottom: 10px;'>{html.escape(titre)} ({html.escape(annee)})</h2>
                 {lignes}
             </div>
