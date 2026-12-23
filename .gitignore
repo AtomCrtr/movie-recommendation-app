@@ -1,0 +1,10 @@
+# Secrets et données des utilisateurs : ne jamais publier
+.streamlit/secrets.toml
+.env
+donnees/
+*.db
+*.db-journal
+
+__pycache__/
+.pytest_cache/
+.venv/

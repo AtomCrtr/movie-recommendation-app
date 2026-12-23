@@ -31,9 +31,10 @@
 
 ### Étape 4 : Interface et présentation
 - Développement avec **Streamlit** :
-  - Page 1 : Recommandations personnalisées.
-  - Page 2 : Films à l'affiche dans la Creuse (scrapés via Allociné).
-  - Page 3 : Quiz interactif pour des suggestions sur mesure.
+  - Accueil : recherche d'un film, recommandations et avis.
+  - Mes films : favoris et liste d'envies.
+  - À l'affiche : films en salle en France (via TMDB), avec un lien vers les horaires de la Creuse.
+  - Quiz interactif pour des suggestions sur mesure.
  
 ## 🔗 Captures d'écran
 ### Page d'accueil
@@ -74,17 +75,22 @@
 - Algorithmes de machine learning pour des résultats précis.
 
 ### 🕒 Films à l'affiche
-- Affichage des films actuellement diffusés dans les cinémas locaux.
-- Web scraping automatisé (Allociné).
+- Affichage des films actuellement en salle en France (données TMDB).
+- Lien vers les horaires des cinémas de la Creuse (Allociné).
 
 ### 📋 Quiz interactif
 - Aide les spectateurs à trouver des films correspondant à leurs préférences.
+
+### 👤 Comptes
+- Favoris, liste d'envies et avis conservés d'une visite à l'autre.
+- Les avis sont visibles par tous les utilisateurs connectés.
+- Suppression du compte et de toutes ses données depuis la barre latérale, confirmée par mot de passe.
 
 ---
 
 ## 📈 **Améliorations prévues**
 - Optimisation des algorithmes de machine learning.
-- Ajout de fonctionnalités : favoris, listes d’envies, notifications.
+- Notifications, récupération du mot de passe.
 - Intégration de **Power BI** dans Streamlit pour des graphiques interactifs.
 
 ---
@@ -92,8 +98,8 @@
 ## 🖥️ **Lancement du projet**
 
 ### Prérequis
-1. **Python 3.8+** installé.
-2. Installer les dépendances avec :
+1. **Python 3.11+** installé.
+2. Installer les dépendances, depuis le dépôt cloné (voir ci-dessous) :
    ```bash
    pip install -r requirements.txt
    ```
@@ -101,14 +107,31 @@
 ### Exécution
 1. Clonez le dépôt GitHub :
    ```bash
-   git clone https://github.com/ton_nom_utilisateur/movie-recommendation-app.git
+   git clone https://github.com/AtomCrtr/movie-recommendation-app.git
    cd movie-recommendation-app
    ```
-2. Lancez l'application :
+2. Configurez votre clé TMDB (« Clé d'API », à créer dans les [paramètres de votre compte](https://www.themoviedb.org/settings/api)) :
    ```bash
-   streamlit run Projet\ 2/Site/site.py
+   cp .streamlit/secrets.toml.example .streamlit/secrets.toml
    ```
-3. Ouvrez le lien généré dans votre navigateur.
+   Puis remplacez la valeur dans `.streamlit/secrets.toml`. Ce fichier est ignoré par Git : **ne publiez jamais votre clé**.
+   Vous pouvez aussi définir la variable d'environnement `TMDB_API_KEY`.
+3. Lancez l'application depuis la racine du dépôt :
+   ```bash
+   streamlit run "Projet 2/Site/site.py"
+   ```
+4. Ouvrez le lien généré dans votre navigateur.
+
+### Données des utilisateurs
+Les comptes sont enregistrés dans `Projet 2/Site/donnees/cinematch.db` (ignoré par Git). La variable `CINEMATCH_DB` permet de choisir un autre emplacement.
+⚠️ Certains hébergeurs, comme Streamlit Community Cloud, peuvent effacer ce fichier à chaque redémarrage : il faut alors une base externe.
+En ligne, servez toujours l'application en **HTTPS**, sinon les mots de passe circulent en clair.
+
+### Tests
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
 
 ---
 

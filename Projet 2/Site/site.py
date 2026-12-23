@@ -1,12 +1,26 @@
-import streamlit as st
-import requests
-import pandas as pd
-from difflib import get_close_matches
-import requests
-import hashlib
+"""CinéMatch : interface Streamlit."""
 
-# Configuration TMDB
-TMDB_API_KEY = "83c9694912ff3b1a801344c27edcb158"
+import html
+import os
+import re
+from datetime import date
+from pathlib import Path
+
+import streamlit as st
+
+from catalogue import Catalogue, etiquettes
+from comptes import AVIS_MAX, MDP_MAX, MDP_MIN, Comptes, ErreurCompte
+from tmdb import TMDB, ErreurTMDB, url_affiche
+
+DOSSIER = Path(__file__).resolve().parent
+JOUR, HEURE = 24 * 3600, 3600
+GENRES = {
+    "Action": 28,
+    "Comédie": 35,
+    "Drame": 18,
+    "Horreur": 27,
+    "Science-Fiction": 878,
+}
 
 # Configuration globale de Streamlit
 st.set_page_config(
@@ -23,7 +37,7 @@ st.markdown(
     body { font-family: 'Arial', sans-serif; background-color: #f5f5f5; }
     h1 { color: #FF5733; text-align: center; white-space: nowrap; }
     [data-testid="stSidebar"] { background-color: #FFD700; border-radius: 10px; padding: 20px; }
-    [data-testid="stSidebar"] h1 { color: black !important; }
+    [data-testid="stSidebar"] h1 { color: black !important; white-space: normal; }
     .poster { text-align: center; margin: 20px auto; }
     .poster img {
         border-radius: 15px;
@@ -32,7 +46,7 @@ st.markdown(
         transition: transform 0.3s ease, opacity 0.3s ease;
     }
     .poster img:hover { transform: scale(1.1); opacity: 0.85; }
-    .stButton > button {
+    .stButton > button, [data-testid="stFormSubmitButton"] button {
         background-color: #FF5733;
         color: white;
         border: none;
@@ -42,7 +56,7 @@ st.markdown(
         cursor: pointer;
         transition: background-color 0.3s ease;
     }
-    .stButton > button:hover { background-color: #C70039; }
+    .stButton > button:hover, [data-testid="stFormSubmitButton"] button:hover { background-color: #C70039; }
     .carousel {
         display: flex;
         flex-wrap: wrap;
@@ -59,159 +73,270 @@ st.markdown(
 )
 
 
-@st.cache_data
-def load_data():
-    df = pd.read_parquet("..\Site\df_complet_060125.parquet")
-    return df
+# --- Données ---
+@st.cache_resource(show_spinner="Chargement des films…")
+def charger_catalogue():
+    return Catalogue.charger(DOSSIER / "df_complet_060125.parquet")
 
 
-df_complet_060125 = load_data()
+@st.cache_resource
+def ouvrir_comptes():
+    return Comptes(os.environ.get("CINEMATCH_DB") or DOSSIER / "donnees" / "cinematch.db")
 
 
-# GESTION DES UTILISATEURS
-# Fonction pour hacher les mots de passe
-def hash_password(password):
-    return hashlib.sha256(password.encode()).hexdigest()
+def client_tmdb():
+    cle = os.environ.get("TMDB_API_KEY")
+    if not cle:
+        try:
+            cle = st.secrets["TMDB_API_KEY"]
+        except (KeyError, FileNotFoundError):
+            cle = ""
+    return TMDB(cle)
 
 
-# Gestion des utilisateurs
-def manage_user_profiles():
-    # Initialiser l'état des utilisateurs s'il n'existe pas
-    if "users" not in st.session_state:
-        st.session_state["users"] = {}  # Dictionnaire des utilisateurs
-    if "current_user" not in st.session_state:
-        st.session_state["current_user"] = None  # Aucun utilisateur connecté
-
-    with st.sidebar:
-        st.title("Connexion / Inscription")
-        menu = st.radio("Choisissez une option", ["Connexion", "Inscription"])
-
-        if menu == "Inscription":
-            username = st.text_input("Nom d'utilisateur", key="signup_username")
-            password = st.text_input(
-                "Mot de passe", type="password", key="signup_password"
-            )
-            if st.button("Créer un compte"):
-                if username in st.session_state["users"]:
-                    st.warning("Ce nom d'utilisateur existe déjà.")
-                else:
-                    st.session_state["users"][username] = {
-                        "password": hash_password(password),
-                        "favorites": [],
-                        "watchlist": [],
-                        "search_history": [],
-                    }
-                    st.success("Compte créé avec succès ! Connectez-vous maintenant.")
-
-        elif menu == "Connexion":
-            username = st.text_input("Nom d'utilisateur", key="login_username")
-            password = st.text_input(
-                "Mot de passe", type="password", key="login_password"
-            )
-            if st.button("Se connecter"):
-                if username in st.session_state["users"]:
-                    stored_password = st.session_state["users"][username]["password"]
-                    if stored_password == hash_password(password):
-                        st.session_state["current_user"] = username
-                        st.success(f"Bienvenue, {username} !")
-                    else:
-                        st.error("Nom d'utilisateur ou mot de passe incorrect.")
-                else:
-                    st.error("Nom d'utilisateur ou mot de passe incorrect.")
-
-        # Déconnexion
-        if st.session_state["current_user"]:
-            st.sidebar.write(
-                f"Connecté en tant que : {st.session_state['current_user']}"
-            )
-            if st.button("Se déconnecter"):
-                st.session_state["current_user"] = None
-                st.success("Déconnecté avec succès.")
+@st.cache_data(ttl=JOUR, max_entries=5000, show_spinner=False)
+def fiche_tmdb(tconst):
+    return client_tmdb().film(tconst)
 
 
-def get_current_user():
-    if "current_user" in st.session_state:
-        username = st.session_state["current_user"]
-        if username and username in st.session_state["users"]:
-            return username
-    return None
+@st.cache_data(ttl=JOUR, max_entries=5000, show_spinner=False)
+def bande_annonce(id_tmdb):
+    return client_tmdb().bande_annonce(id_tmdb)
 
 
-# Fonction Bande-Annonce
-def fetch_movie_details(tconst):
-    """Récupère les détails d'un film via tconst (IMDb ID)."""
-    url = f"https://api.themoviedb.org/3/find/{tconst}?api_key={TMDB_API_KEY}&external_source=imdb_id"
-    response = requests.get(url)
-    if response.status_code == 200:
-        results = response.json().get("movie_results", [])
-        if results:
-            return results[0]
-    return None
+@st.cache_data(ttl=HEURE, show_spinner="Recherche des films à l'affiche…")
+def films_a_l_affiche():
+    return client_tmdb().a_l_affiche()
 
 
-# Fonction pour obtenir les recommandations en fonction des préférences utilisateur #QUIZZZ
-def get_recommendations_by_quiz(genre, start_year, end_year, duration, popularity):
+@st.cache_data(ttl=HEURE, max_entries=500, show_spinner="Recherche de films…")
+def films_du_quiz(genre, annee_min, annee_max, duree_max, note_min):
+    return client_tmdb().decouvrir(genre, annee_min, annee_max, duree_max, note_min)
+
+
+def recuperer_fiches(films):
+    """Fiches TMDB disponibles ; s'arrête à la première panne pour ne pas faire attendre."""
+    fiches = {}
     try:
-        url = f"https://api.themoviedb.org/3/discover/movie"
-        params = {
-            "api_key": TMDB_API_KEY,
-            "with_genres": genre,
-            "primary_release_date.gte": f"{start_year}-01-01",
-            "primary_release_date.lte": f"{end_year}-12-31",
-            "with_runtime.lte": duration,
-            "language": "fr",
-        }
-        # Requête API
-        response = requests.get(url, params=params).json()
-
-        results = response.get("results", [])
-        filtered_results = [
-            movie
-            for movie in response.get("results", [])
-            if movie.get("vote_average", 0) >= popularity
-        ]
-
-        return filtered_results
-    except requests.exceptions.RequestException as e:
-        st.error(f"Erreur lors de la récupération des recommandations : {e}")
-        return []
+        for film in films:
+            fiches[film.tconst] = fiche_tmdb(film.tconst)
+    except ErreurTMDB as erreur:
+        st.info(f"{erreur} Certains résumés peuvent s'afficher en anglais.")
+    return fiches
 
 
-# Gestion des utilisateurs
-manage_user_profiles()
+# --- Affichage ---
+def echapper(texte):
+    """Rend un texte externe inoffensif dans du Markdown."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", " ".join(str(texte).split()))
 
-# Vérifiez l'utilisateur connecté
-current_username = get_current_user()
 
-# Afficher le message d'accueil
-if current_username:
-    st.title(f"🎊 Bonjour, {current_username} !")
-else:
-    st.title(f"Bienvenue chez CinéMatch🎬")
-    st.title(f"Le site des creusois cinéphiles🌸")
-    st.image(
-        "https://png.pngtree.com/background/20231101/original/pngtree-elderly-couple-enjoying-a-3d-movie-with-popcorn-while-lounging-on-picture-image_5840016.jpg"
+def carte(titre, annee, affiche, **details):
+    """Carte d'un film. Tous les textes sont échappés, car ils viennent de l'extérieur."""
+    url = url_affiche(affiche)
+    image = (
+        f"<img src='{url}' alt='Affiche' style='border-radius: 10px; max-width: 200px; height: auto;'>"
+        if url
+        else "Pas d'affiche"
     )
-    st.warning("Veuillez vous connecter pour accéder à toutes les fonctionnalités.")
+    lignes = "".join(
+        f"<p style='margin: 5px 0;'><b>{html.escape(nom)} :</b> {html.escape(str(valeur))}</p>"
+        for nom, valeur in details.items()
+    )
+    st.html(
+        f"""
+        <div style='display: flex; align-items: center; background-color: #f0f0f0; color: #31333F; border-radius: 10px; padding: 15px; margin-bottom: 20px;'>
+            <div style='flex: 1; text-align: center;'>{image}</div>
+            <div style='flex: 2; padding-left: 20px;'>
+                <h2 style='color: #FF5733; margin-bottom: 10px;'>{html.escape(titre)} ({html.escape(annee)})</h2>
+                {lignes}
+            </div>
+        </div>
+        """
+    )
 
 
-# Barre de navigation dans le sidebar
-st.sidebar.title("À propos de CinéMatch")
-st.sidebar.info(
-    """
-**CinéMatch** utilise des algorithmes de machine learning pour offrir des recommandations 
+def annee_sortie(film):
+    return (film.get("release_date") or "")[:4] or "N/A"
+
+
+# --- Connexion ---
+def formulaire_inscription():
+    with st.form("inscription"):
+        nom = st.text_input("Nom d'utilisateur", key="signup_username", max_chars=30)
+        mot_de_passe = st.text_input(
+            "Mot de passe",
+            type="password",
+            key="signup_password",
+            max_chars=MDP_MAX,
+            help=f"{MDP_MIN} caractères minimum",
+        )
+        if st.form_submit_button("Créer un compte"):
+            try:
+                comptes.inscrire(nom, mot_de_passe)
+                st.success("Compte créé avec succès ! Connectez-vous maintenant.")
+            except ErreurCompte as erreur:
+                st.error(erreur)
+
+
+def formulaire_connexion():
+    with st.form("connexion"):
+        nom = st.text_input("Nom d'utilisateur", key="login_username", max_chars=30)
+        mot_de_passe = st.text_input(
+            "Mot de passe", type="password", key="login_password", max_chars=MDP_MAX
+        )
+        if st.form_submit_button("Se connecter"):
+            try:
+                st.session_state["utilisateur"] = comptes.connecter(nom, mot_de_passe)
+            except ErreurCompte as erreur:
+                st.error(erreur)
+            else:
+                st.rerun()
+
+
+def formulaire_suppression(utilisateur):
+    with st.expander("Supprimer mon compte"), st.form("suppression"):
+        st.write(
+            "Votre compte, vos favoris, votre liste d'envies et vos avis seront "
+            "effacés **définitivement**."
+        )
+        mot_de_passe = st.text_input(
+            "Confirmez avec votre mot de passe",
+            type="password",
+            key="suppression_password",
+            max_chars=MDP_MAX,
+        )
+        if st.form_submit_button("Supprimer définitivement"):
+            try:
+                comptes.supprimer(utilisateur, mot_de_passe)
+            except ErreurCompte as erreur:
+                st.error(erreur)
+            else:
+                st.session_state.clear()
+                st.session_state["compte_supprime"] = True
+                st.rerun()
+
+
+def barre_laterale(utilisateur):
+    """Affiche la barre latérale et renvoie la page choisie."""
+    with st.sidebar:
+        if utilisateur:
+            st.title("Mon compte")
+            st.write(f"Connecté en tant que : {echapper(utilisateur.nom)}")
+            st.button("Se déconnecter", on_click=st.session_state.clear)
+            formulaire_suppression(utilisateur)
+        else:
+            if st.session_state.pop("compte_supprime", False):
+                st.success("Votre compte et toutes ses données ont été supprimés.")
+            st.title("Connexion / Inscription")
+            if st.radio("Choisissez une option", ["Connexion", "Inscription"]) == "Connexion":
+                formulaire_connexion()
+            else:
+                formulaire_inscription()
+
+        st.title("À propos de CinéMatch")
+        st.info(
+            """
+**CinéMatch** utilise des algorithmes de machine learning pour offrir des recommandations
 personnalisées basées sur les données IMDb et TMDB. Découvrez des films qui correspondent à vos goûts !
 """
-)
+        )
+        return st.selectbox("Naviguer", list(PAGES))
 
-# Menu de navigation
-selected_page = st.sidebar.selectbox(
-    "Naviguer",
-    ["Accueil", "À l'affiche dans la Creuse", "Quizz de Recommandation"],
-)
 
-# PAGE ACCUEIL
-if current_username and selected_page == "Accueil":
+# --- Page d'accueil ---
+def choisir_film():
+    texte = st.text_input("Entrez le nom d'un film :", max_chars=200)
+    if not texte.strip():
+        return None
+    films = catalogue.rechercher(texte)
+    if not films:
+        films = catalogue.suggestions(texte)
+        if not films:
+            st.error(
+                f"Le film « {echapper(texte)} » n'existe pas dans la base de données, "
+                "et aucune suggestion n'est disponible."
+            )
+            return None
+        st.warning(
+            f"Le film « {echapper(texte)} » n'existe pas dans la base de données. "
+            "Voici les titres les plus proches :"
+        )
+    libelles = etiquettes(films)
+    choix = st.selectbox("Choisissez le film :", list(libelles), format_func=libelles.get)
+    return catalogue.film(choix)
+
+
+def afficher_fiche(film, fiches):
+    st.header(echapper(film.titre))
+    st.write(f"**Année de sortie du Film :** {film.annee}")
+    affiche = url_affiche(film.affiche, "w600_and_h900_bestv2")
+    if affiche:
+        st.markdown(
+            f"<div class='poster'><img src='{affiche}' alt='Affiche'></div>",
+            unsafe_allow_html=True,
+        )
+    st.write(f"**Résumé** : {echapper(resume(film, fiches))}")
+
+    fiche = fiches.get(film.tconst)
+    if fiche:
+        try:
+            video = bande_annonce(fiche["id"])
+        except ErreurTMDB:
+            video = None  # La fiche reste utile sans bande-annonce.
+        if video:
+            st.video(video)
+
+
+def resume(film, fiches):
+    return (fiches.get(film.tconst) or {}).get("overview") or film.resume
+
+
+def afficher_recommandations(voisins, fiches):
+    if not voisins:
+        st.info("Aucune recommandation disponible pour ce film.")
+        return
+    st.header(
+        f"🎠 Nos {len(voisins)} recommandations :" if len(voisins) > 1 else "🎠 Notre recommandation :"
+    )
+    for voisin in voisins:
+        carte(voisin.titre, voisin.annee, voisin.affiche, Résumé=resume(voisin, fiches))
+
+
+def afficher_avis(film, utilisateur):
+    st.markdown("📣 **Donnez votre avis**")
+    with st.form(f"avis-{film.tconst}"):
+        note = st.slider("Note (0-10)", 0, 10, 5, key=f"note-{film.tconst}")
+        texte = st.text_area("Votre avis", max_chars=AVIS_MAX, key=f"texte-{film.tconst}")
+        st.caption("Visible par les autres utilisateurs. Un nouvel envoi remplace votre avis précédent.")
+        if st.form_submit_button("Soumettre votre avis"):
+            try:
+                comptes.noter(utilisateur.id, film.tconst, note, texte)
+                st.success("Merci pour votre avis !")
+            except ErreurCompte as erreur:
+                st.error(erreur)
+
+    avis = comptes.avis(film.tconst)
+    if avis:
+        st.markdown("### 📋 Avis des utilisateurs")
+        for un_avis in avis:
+            st.write(f"**{echapper(un_avis.nom)} :** {un_avis.note}/10")
+            if un_avis.texte:
+                st.text(un_avis.texte)
+            st.markdown("---")
+
+
+def bouton_liste(film, utilisateur, liste, ajouter, retirer):
+    present = film.tconst in comptes.lister(utilisateur.id, liste)
+    st.button(
+        retirer if present else ajouter,
+        key=f"{liste}-{film.tconst}",
+        on_click=comptes.retirer if present else comptes.ajouter,
+        args=(utilisateur.id, liste, film.tconst),
+    )
+
+
+def page_accueil(utilisateur):
     st.markdown(
         "<h1>🎥 La magie du cinéma, version Creuse !</h1>", unsafe_allow_html=True
     )
@@ -221,200 +346,63 @@ if current_username and selected_page == "Accueil":
         En tant qu'habitant de la Creuse, plongez dans une sélection de films soigneusement adaptés à vos goûts et à votre région.
         """
     )
-    input_title = st.text_input("Entrez le nom d'un film :").strip().lower()
+    film = choisir_film()
+    if not film:
+        return
+    voisins = catalogue.voisins(film.tconst)
+    with st.spinner("Chargement de la fiche…"):
+        fiches = recuperer_fiches([film, *voisins])
+    afficher_fiche(film, fiches)
+    afficher_recommandations(voisins, fiches)
+    afficher_avis(film, utilisateur)
+    st.subheader("🎆 **Actions**")
+    bouton_liste(film, utilisateur, "favori", "🌟 Ajouter aux Favoris", "Retirer des Favoris")
+    bouton_liste(
+        film, utilisateur, "envie", "🌈 Ajouter à la Liste d'envies", "Retirer de la Liste d'envies"
+    )
 
-    if input_title:
-        all_titles = df_complet_060125["titre_fr"].str.lower().values
-        if input_title in all_titles:
-            input_index = df_complet_060125[
-                df_complet_060125["titre_fr"].str.lower() == input_title
-            ].index[0]
-            tconst = df_complet_060125.loc[input_index]["tconst"]
 
-            # Affichage des détails du film
-            st.header(df_complet_060125.loc[input_index]["titre_fr"])
-            start_year = df_complet_060125.loc[input_index]["startYear"]
-            st.write(f"**Année de sortie du Film :** {start_year}")
+# --- Page des favoris et envies ---
+def page_mes_films(utilisateur):
+    st.title("🌟 Mes films")
+    onglets = st.tabs(["Favoris", "Liste d'envies"])
+    for onglet, liste in zip(onglets, ["favori", "envie"]):
+        with onglet:
+            films = [catalogue.film(t) for t in comptes.lister(utilisateur.id, liste)]
+            films = [film for film in films if film]
+            if not films:
+                st.info("Aucun film pour le moment. Ajoutez-en depuis la page Accueil.")
+            for film in films:
+                carte(film.titre, film.annee, film.affiche)
+                bouton_liste(film, utilisateur, liste, "Ajouter", "Retirer")
 
-            poster_path = df_complet_060125.loc[
-                df_complet_060125["tconst"] == tconst, "poster_path"
-            ].values[0]
-            afficheorigine = (
-                f"https://image.tmdb.org/t/p/w600_and_h900_bestv2/{poster_path}"
+
+# --- Page des films à l'affiche ---
+def page_a_l_affiche(utilisateur):
+    st.title("🎫 Films à l'affiche")
+    st.caption(
+        "Sorties en salle dans toute la France. Pour savoir ce qui passe près de chez vous, "
+        "consultez les horaires des cinémas de la Creuse en bas de page."
+    )
+    try:
+        films = films_a_l_affiche()
+        if not films:
+            st.warning("Aucun film à l'affiche pour le moment.")
+        for film in films:
+            carte(
+                film.get("title") or "Sans titre",
+                annee_sortie(film),
+                film.get("poster_path"),
+                Note=f"{film.get('vote_average') or 0:.1f} / 10",
+                Résumé=film.get("overview") or "Non disponible",
             )
-            st.markdown(
-                f"<div class='poster'><img src='{afficheorigine}' alt='Affiche'></div>",
-                unsafe_allow_html=True,
-            )
+    except ErreurTMDB as erreur:
+        st.error(erreur)
 
-            # Résumé
-            url = f"https://api.themoviedb.org/3/find/{tconst}?api_key={TMDB_API_KEY}&external_source=imdb_id&language=fr"
-            response = requests.get(url)
-            rep = response.json()
-            resume = rep["movie_results"][0]["overview"]
-            st.write(f"**Résumé** : {resume}")
-
-            # Bande-annonce
-            movie_details = fetch_movie_details(tconst)
-            if movie_details:
-                movie_id = movie_details["id"]
-                video_url = f"https://api.themoviedb.org/3/movie/{movie_id}/videos?api_key={TMDB_API_KEY}&language=fr"
-                response = requests.get(video_url)
-                videos = response.json().get("results", [])
-                if videos:
-                    trailer = next(
-                        (video for video in videos if video["type"] == "Trailer"), None
-                    )
-                    if trailer:
-                        st.video(f"https://www.youtube.com/watch?v={trailer['key']}")
-
-            # Recommandations
-            st.header("🎠 Nos 5 recommandations :")
-            st.markdown("<div class='carousel'>", unsafe_allow_html=True)
-
-            for tconst in df_complet_060125.loc[input_index]["tconst_neighbors"]:
-                movie_row = df_complet_060125[df_complet_060125["tconst"] == tconst]
-                titre = movie_row["titre_fr"].values[0]
-                start_year = movie_row["startYear"].values[0]
-                poster_path = movie_row["poster_path"].values[0]
-
-                # URL de l'affiche
-                affiche = (
-                    f"https://image.tmdb.org/t/p/w600_and_h900_bestv2/{poster_path}"
-                )
-
-                # Affichage structuré des détails
-                st.markdown(
-                    f"""
-                    <div style='display: flex; align-items: center; background-color: #f0f0f0; border-radius: 10px; padding: 15px; margin-bottom: 20px;'>
-                        <div style='flex: 1; text-align: center;'>
-                            <img src="{affiche}" alt="Affiche" style='border-radius: 10px; max-width: 200px; height: auto;'>
-                        </div>
-                        <div style='flex: 2; padding-left: 20px;'>
-                            <h2 style='color: #FF5733; margin-bottom: 10px;'>{titre} ({start_year})</h2>
-                            <p style='margin: 5px 0;'><b>Résumé :</b> {resume}</p>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            st.markdown("</div>", unsafe_allow_html=True)
-
-            # Notes et avis
-            st.markdown("📣 **Donnez votre avis**")
-            rating = st.slider("Note (0-10)", 0, 10, 5)
-            review = st.text_area("Votre avis")
-            if st.button("Soumettre votre avis"):
-                if input_title not in st.session_state:
-                    st.session_state[input_title] = []
-                st.session_state[input_title].append(
-                    {"rating": rating, "review": review}
-                )
-                st.success("Merci pour votre avis !")
-
-            # Afficher les avis
-            if input_title in st.session_state:
-                st.markdown("### 📋 Avis des utilisateurs")
-                for rev in st.session_state[input_title]:
-                    st.write(f"**Note :** {rev['rating']}/10")
-                    st.write(f"**Avis :** {rev['review']}")
-                    st.markdown("---")
-
-            # Favoris et liste d'envies
-            # Vérifiez si un utilisateur est connecté
-            if current_username:
-                current_user_data = st.session_state["users"].get(current_username, {})
-
-                st.subheader("🎆 **Actions**")
-                if st.button("🌟 Ajouter aux Favoris"):
-                    if "favorites" not in current_user_data:
-                        current_user_data["favorites"] = []
-                    if (
-                        df_complet_060125.loc[input_index]["titre_fr"]
-                        not in current_user_data["favorites"]
-                    ):
-                        current_user_data["favorites"].append(
-                            df_complet_060125.loc[input_index]["titre_fr"]
-                        )
-                        st.success(
-                            f"'{df_complet_060125.loc[input_index]['titre_fr']}' ajouté à vos Favoris !"
-                        )
-                    else:
-                        st.warning("Ce film est déjà dans vos Favoris.")
-
-                if st.button("🌈 Ajouter à la Liste d'envies"):
-                    if "watchlist" not in current_user_data:
-                        current_user_data["watchlist"] = []
-                    if (
-                        df_complet_060125.loc[input_index]["titre_fr"]
-                        not in current_user_data["watchlist"]
-                    ):
-                        current_user_data["watchlist"].append(
-                            df_complet_060125.loc[input_index]["titre_fr"]
-                        )
-                        st.success(
-                            f"'{df_complet_060125.loc[input_index]['titre_fr']}' ajouté à votre Liste d'envies !"
-                        )
-                    else:
-                        st.warning("Ce film est déjà dans votre Liste d'envies.")
-            else:
-                st.warning(
-                    "Veuillez vous connecter pour ajouter ce film à vos Favoris ou à votre Liste d'envies."
-                )
-        else:
-            close_matches = get_close_matches(input_title, all_titles, n=5, cutoff=0.5)
-            if close_matches:
-                st.warning(
-                    f"Le film ' {input_title}' n'existe pas dans la base de données. Peut-être vouliez-vous dire :"
-                )
-                for match in close_matches:
-                    st.write(f"- {match}")
-            else:
-                st.error(
-                    f"Le film '{input_title}' n'existe pas dans la base de données, et aucune suggestion n'est disponible."
-                )
-
-
-# PAGE AFFICHAGE DES FILMS À L'AFFICHE DANS LA CREUSE
-if current_username and selected_page == "À l'affiche dans la Creuse":
-    st.title("🎫 Films à l'affiche en Creuse")
-
-    def get_movies_in_theaters():
-        url = f"https://api.themoviedb.org/3/movie/now_playing?api_key={TMDB_API_KEY}&language=fr&page=1&region=FR"
-        try:
-            response = requests.get(url).json()
-            return response.get("results", [])
-        except requests.exceptions.RequestException as e:
-            st.error(f"Erreur lors de la récupération des films à l'affiche : {e}")
-            return []
-
-    movies = get_movies_in_theaters()
-
-    if movies:
-        for movie in movies:
-            st.markdown(
-                f"""
-                <div style='display: flex; align-items: center; background-color: #f0f0f0; border-radius: 10px; padding: 15px; margin-bottom: 20px;'>
-                    <div style='flex: 1; text-align: center;'>
-                        <img src="https://image.tmdb.org/t/p/w300{movie['poster_path']}" style='border-radius: 10px; max-width: 200px; height: auto;'>
-                    </div>
-                    <div style='flex: 2; padding-left: 20px;'>
-                        <h2 style='color: #FF5733; margin-bottom: 10px;'>{movie['title']} ({movie['release_date'][:4] if movie.get('release_date') else 'N/A'})</h2>
-                        <p style='margin: 5px 0;'><b>Note :</b> {movie['vote_average']} / 10</p>
-                        <p style='margin: 5px 0;'><b>Résumé :</b> {movie['overview']}</p>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-    else:
-        st.warning("Aucun film à l'affiche pour le moment.")
-
-    # Ajout d'un bouton pour consulter les horaires dans les cinémas locaux
     st.markdown(
         """
         <div style='text-align: center; margin-top: 20px;'>
-            <a href='https://www.allocine.fr/salle/cinema/departement-83144/' target='_blank' style='text-decoration: none;'>
+            <a href='https://www.allocine.fr/salle/cinema/departement-83144/' target='_blank' rel='noopener noreferrer' style='text-decoration: none;'>
                 <button style='background-color: #FF5733; color: white; border: none; padding: 10px 20px; font-size: 16px; border-radius: 5px;'>
                     Consulter les horaires dans les cinémas de la Creuse
                 </button>
@@ -424,52 +412,66 @@ if current_username and selected_page == "À l'affiche dans la Creuse":
         unsafe_allow_html=True,
     )
 
-# PAGE QUIZZ DE RECOMMANDATION
-if current_username and selected_page == "Quizz de Recommandation":
-    st.title("🎯 Quizz de Recommandation")
 
-    # Questions du quizz
-    genre = st.selectbox(
-        "Quel genre de film préférez-vous ?",
-        ["Action", "Comédie", "Drame", "Horreur", "Science-Fiction"],
-    )
-    start_year, end_year = st.slider(
+# --- Page du quiz ---
+def page_quiz(utilisateur):
+    st.title("🎯 Quizz de Recommandation")
+    genre = st.selectbox("Quel genre de film préférez-vous ?", list(GENRES))
+    annee_min, annee_max = st.slider(
         "Choisissez une plage d'années pour les films (Année de sortie) :",
         1950,
-        2023,
+        date.today().year,
         (1990, 2020),
     )
-    duration = st.radio("Quelle durée de film cherchez-vous ?", [90, 120, 180], index=1)
-    popularity = st.slider(
-        "Quel niveau de popularité recherchez-vous ? (Note moyenne minimum)", 0, 10, 7
+    duree = st.radio(
+        "Quelle durée maximale cherchez-vous ? (en minutes)", [90, 120, 180], index=1
     )
+    note_min = st.slider("Note moyenne minimum", 0, 10, 7)
 
-    # Lancer la recherche
     if st.button("Trouver des films"):
-        genre_map = {
-            "Action": 28,
-            "Comédie": 35,
-            "Drame": 18,
-            "Horreur": 27,
-            "Science-Fiction": 878,
-        }
-        genre_id = genre_map.get(genre, None)
-        if genre_id:
-            results = get_recommendations_by_quiz(
-                genre_id, start_year, end_year, duration, popularity
+        try:
+            films = films_du_quiz(GENRES[genre], annee_min, annee_max, duree, note_min)[:10]
+        except ErreurTMDB as erreur:
+            st.error(erreur)
+            return
+        if not films:
+            st.write("Aucun film trouvé correspondant à vos critères.")
+            return
+        st.write("🔍 Films correspondant à vos critères :")
+        for film in films:
+            st.markdown(
+                f"- **{echapper(film.get('title') or 'Sans titre')}** ({annee_sortie(film)})"
+                f" - Note : {film.get('vote_average') or 0:.1f}/10"
             )
 
-            # Vérification et affichage des résultats
-            if results:
-                st.write(
-                    f"🔍 {len(results)} films trouvés correspondant à vos critères :"
-                )
-                for movie in results[:10]:  # Limite à 10 films
-                    st.markdown(
-                        f"- **{movie['title']}** ({movie['release_date'][:4]}) - Note : {movie['vote_average']}/10"
-                    )
-            else:
-                st.write("Aucun film trouvé correspondant à vos critères.")
+
+PAGES = {
+    "Accueil": page_accueil,
+    "Mes films": page_mes_films,
+    "À l'affiche": page_a_l_affiche,
+    "Quizz de Recommandation": page_quiz,
+}
+
+# --- Déroulement ---
+catalogue = charger_catalogue()
+comptes = ouvrir_comptes()
+utilisateur_connecte = st.session_state.get("utilisateur")
+if utilisateur_connecte and not comptes.existe(utilisateur_connecte):
+    # Compte supprimé depuis un autre onglet.
+    st.session_state.clear()
+    utilisateur_connecte = None
+page = barre_laterale(utilisateur_connecte)
+
+if utilisateur_connecte:
+    st.title(f"🎊 Bonjour, {echapper(utilisateur_connecte.nom)} !")
+    PAGES[page](utilisateur_connecte)
+else:
+    st.title("Bienvenue chez CinéMatch🎬")
+    st.title("Le site des creusois cinéphiles🌸")
+    st.image(
+        "https://png.pngtree.com/background/20231101/original/pngtree-elderly-couple-enjoying-a-3d-movie-with-popcorn-while-lounging-on-picture-image_5840016.jpg"
+    )
+    st.warning("Veuillez vous connecter pour accéder à toutes les fonctionnalités.")
 
 # Footer
 st.markdown(
