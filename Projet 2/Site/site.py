@@ -541,9 +541,6 @@ else:
     st.title("Le site des creusois cinéphiles🌸")
     with st.container(horizontal=True, horizontal_alignment="center"):
         st.button("🍿 Essayer sans compte", on_click=essayer_sans_compte)
-    st.image(
-        "https://png.pngtree.com/background/20231101/original/pngtree-elderly-couple-enjoying-a-3d-movie-with-popcorn-while-lounging-on-picture-image_5840016.jpg"
-    )
     st.warning(
         "Pour garder vos favoris et partager vos avis, connectez-vous ou créez un compte "
         "depuis le menu de gauche (sur téléphone, touchez » en haut de l'écran)."
