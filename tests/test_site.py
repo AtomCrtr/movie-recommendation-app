@@ -249,3 +249,43 @@ def test_cookie_falsifie(reseau, cookies):
     cookies["cinematch_session"] = "'; alert(1); '"
     at = ouvrir()
     assert not at.exception and "utilisateur" not in at.session_state and html(at) == []
+
+
+def invite():
+    return bouton(ouvrir(), "🍿 Essayer sans compte").click().run()
+
+
+def test_invite_recherche_et_recommandations(reseau):
+    at = chercher(invite(), "L'Enfer")
+    assert not at.exception and len(html(at)) == 5
+    assert "utilisateur" not in at.session_state
+
+
+def test_invite_sans_favoris_ni_avis(reseau):
+    at = chercher(nouveau("eve"), "L'Enfer")
+    at.main.text_area[0].set_value("avis-pour-les-membres")
+    bouton(at, "Soumettre votre avis").click().run()
+
+    at = chercher(invite(), "L'Enfer")
+    assert "avis-pour-les-membres" not in tout(at) and not at.main.text_area
+    assert not any("Ajouter" in b.label or "avis" in b.label for b in at.button)
+    aller(at, "Mes films")
+    assert not at.exception and "compte" in at.main.info[0].value and html(at) == []
+
+
+def test_invite_affiche_et_quiz(reseau):
+    reseau["films"] = [{"title": "Film du jour", "release_date": "2026-12-01"}]
+    at = aller(invite(), "À l'affiche")
+    assert not at.exception and "Film du jour" in tout(at)
+    aller(at, "Quizz de Recommandation")
+    bouton(at, "Trouver des films").click().run()
+    assert not at.exception and "Film du jour" in tout(at)
+
+
+def test_invite_peut_se_connecter_puis_se_deconnecter(reseau):
+    nouveau()
+    at = connecter(chercher(invite(), "L'Enfer"))
+    assert at.session_state["utilisateur"].nom == "bob"
+    assert at.main.text_input[0].value == "L'Enfer" and bouton(at, "🌟 Ajouter aux Favoris")
+    bouton(at, "Se déconnecter").click().run()
+    assert not at.main.text_input and bouton(at, "🍿 Essayer sans compte")

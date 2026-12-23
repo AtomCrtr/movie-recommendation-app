@@ -28,7 +28,7 @@ st.set_page_config(
     page_title="CinéMatch23",
     page_icon="🎥",
     layout="centered",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",  # Ouverte sur ordinateur, repliée sur téléphone.
 )
 
 # CSS pour l'esthétique globale et animations du carrousel
@@ -410,6 +410,12 @@ def page_accueil(utilisateur):
         fiches = recuperer_fiches([film, *voisins])
     afficher_fiche(film, fiches)
     afficher_recommandations(voisins, fiches)
+    if not utilisateur:
+        st.info(
+            "Connectez-vous ou créez un compte depuis le menu de gauche "
+            "pour enregistrer ce film et partager votre avis."
+        )
+        return
     afficher_avis(film, utilisateur)
     st.subheader("🎆 **Actions**")
     bouton_liste(film, utilisateur, "favori", "🌟 Ajouter aux Favoris", "Retirer des Favoris")
@@ -421,6 +427,12 @@ def page_accueil(utilisateur):
 # --- Page des favoris et envies ---
 def page_mes_films(utilisateur):
     st.title("🌟 Mes films")
+    if not utilisateur:
+        st.info(
+            "Connectez-vous ou créez un compte depuis le menu de gauche "
+            "pour garder vos favoris et votre liste d'envies."
+        )
+        return
     onglets = st.tabs(["Favoris", "Liste d'envies"])
     for onglet, liste in zip(onglets, ["favori", "envie"]):
         with onglet:
@@ -501,6 +513,11 @@ def page_quiz(utilisateur):
             )
 
 
+def essayer_sans_compte():
+    st.session_state["invite"] = True
+
+
+# Chaque page reçoit l'utilisateur connecté, ou None pour un visiteur sans compte.
 PAGES = {
     "Accueil": page_accueil,
     "Mes films": page_mes_films,
@@ -517,13 +534,20 @@ page = barre_laterale(utilisateur_connecte)
 if utilisateur_connecte:
     st.title(f"🎊 Bonjour, {echapper(utilisateur_connecte.nom)} !")
     PAGES[page](utilisateur_connecte)
+elif st.session_state.get("invite"):
+    PAGES[page](None)
 else:
     st.title("Bienvenue chez CinéMatch🎬")
     st.title("Le site des creusois cinéphiles🌸")
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        st.button("🍿 Essayer sans compte", on_click=essayer_sans_compte)
     st.image(
         "https://png.pngtree.com/background/20231101/original/pngtree-elderly-couple-enjoying-a-3d-movie-with-popcorn-while-lounging-on-picture-image_5840016.jpg"
     )
-    st.warning("Veuillez vous connecter pour accéder à toutes les fonctionnalités.")
+    st.warning(
+        "Pour garder vos favoris et partager vos avis, connectez-vous ou créez un compte "
+        "depuis le menu de gauche (sur téléphone, touchez » en haut de l'écran)."
+    )
 
 # Footer
 st.markdown(

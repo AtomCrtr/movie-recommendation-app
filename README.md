@@ -82,6 +82,7 @@
 - Aide les spectateurs à trouver des films correspondant à leurs préférences.
 
 ### 👤 Comptes
+- Bouton « Essayer sans compte » : recherche, recommandations, films à l'affiche et quiz sans inscription.
 - Favoris, liste d'envies et avis conservés d'une visite à l'autre.
 - Les avis sont visibles par tous les utilisateurs connectés.
 - Option « Rester connecté 30 jours », annulée à la déconnexion. Sans elle, recharger la page déconnecte.
