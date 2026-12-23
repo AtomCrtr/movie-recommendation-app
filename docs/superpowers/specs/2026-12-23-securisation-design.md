@@ -24,10 +24,11 @@ Rendre l'application sûre, exécutable sur toute machine et sans plantage, en g
 - **Affichage :** textes venant de TMDB ou des utilisateurs toujours échappés.
 - **Avis :** un par personne et par film (modifiable), visibles de tous les connectés.
 - **Suppression de compte :** confirmée par mot de passe ; efface aussi listes et avis, et ferme les autres sessions.
+- **« Rester connecté » :** facultatif, 30 jours ; jeton aléatoire dont seule l'empreinte est en base, annulé à la déconnexion. Cookie `SameSite=Strict`, `Secure` en HTTPS ; pas `HttpOnly`, car Streamlit oblige à le poser en JavaScript.
 - **Recherche :** insensible aux accents et à la casse, choix par titre et année.
 - **« Mes films » :** favoris et liste d'envies, avec retrait.
 - **« À l'affiche » :** indique qu'il s'agit des sorties France.
 - **Cache :** 24 h pour les films, 1 h pour l'affiche et le quiz.
 
 ## Hors périmètre
-Connexion conservée après rechargement de la page, récupération de mot de passe, réécriture de l'historique Git, refonte visuelle.
+Récupération de mot de passe, réécriture de l'historique Git, refonte visuelle.
