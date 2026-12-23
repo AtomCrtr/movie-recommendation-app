@@ -110,3 +110,36 @@ def test_avis_invalide(comptes, note, texte):
     a = comptes.inscrire("bob", MDP)
     with pytest.raises(ErreurCompte):
         comptes.noter(a.id, "tt1", note, texte)
+
+
+def test_suppression_efface_tout(comptes, tmp_path):
+    a, b = comptes.inscrire("bob", MDP), comptes.inscrire("eve", MDP)
+    for u in (a, b):
+        comptes.ajouter(u.id, "favori", "tt1")
+        comptes.noter(u.id, "tt1", 5, f"avis-secret-de-{u.nom}")
+    comptes.supprimer(a, MDP)
+    assert not comptes.existe(a) and comptes.existe(b)
+    assert comptes.lister(a.id, "favori") == [] and comptes.lister(b.id, "favori") == ["tt1"]
+    assert [v.nom for v in comptes.avis("tt1")] == ["eve"]
+    assert b"avis-secret-de-bob" not in (tmp_path / "d" / "c.db").read_bytes()
+    message(comptes, "bob", MDP)
+
+
+def test_suppression_exige_le_mot_de_passe(comptes):
+    a = comptes.inscrire("bob", MDP)
+    for _ in range(ECHECS_MAX):
+        with pytest.raises(ErreurCompte):
+            comptes.supprimer(a, "mauvais-mdp")
+    with pytest.raises(ErreurCompte, match="15 minutes"):
+        comptes.supprimer(a, MDP)
+    assert comptes.existe(a)
+
+
+def test_ancienne_session_sans_acces_au_nouveau_compte(comptes):
+    ancien = comptes.inscrire("bob", MDP)
+    comptes.supprimer(ancien, MDP)
+    nouveau = comptes.inscrire("bob", "autre-mot-de-passe")
+    assert nouveau.id != ancien.id and not comptes.existe(ancien)
+    comptes.ajouter(ancien.id, "favori", "tt1")  # sans effet, sans erreur
+    comptes.noter(ancien.id, "tt1", 5, "")
+    assert comptes.lister(nouveau.id, "favori") == [] and comptes.avis("tt1") == []

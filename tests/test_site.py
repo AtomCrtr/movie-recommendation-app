@@ -181,3 +181,24 @@ def test_reponses_tmdb_incompletes_ou_piegees(reseau):
     bouton(at, "Trouver des films").click().run()
     assert not at.exception
     assert not any("![x](" in m.value for m in at.markdown)
+
+
+def supprimer(at, mdp):
+    at.text_input(key="suppression_password").set_value(mdp)
+    return bouton(at, "Supprimer définitivement").click().run()
+
+
+def test_suppression_de_compte(reseau):
+    at = supprimer(nouveau(), "mauvais-mdp")
+    assert at.error and "utilisateur" in at.session_state
+    supprimer(at, MDP)
+    assert not at.exception and "utilisateur" not in at.session_state
+    assert "supprimé" in at.success[0].value and not at.main.text_input
+    assert connecter(ouvrir()).error
+
+
+def test_compte_supprime_depuis_un_autre_onglet(reseau):
+    onglet = chercher(nouveau(), "L'Enfer")
+    supprimer(connecter(ouvrir()), MDP)
+    bouton(onglet, "🌟 Ajouter aux Favoris").click().run()
+    assert not onglet.exception and "utilisateur" not in onglet.session_state

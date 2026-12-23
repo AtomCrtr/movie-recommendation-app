@@ -84,12 +84,13 @@
 ### 👤 Comptes
 - Favoris, liste d'envies et avis conservés d'une visite à l'autre.
 - Les avis sont visibles par tous les utilisateurs connectés.
+- Suppression du compte et de toutes ses données depuis la barre latérale, confirmée par mot de passe.
 
 ---
 
 ## 📈 **Améliorations prévues**
 - Optimisation des algorithmes de machine learning.
-- Notifications, suppression de compte, récupération du mot de passe.
+- Notifications, récupération du mot de passe.
 - Intégration de **Power BI** dans Streamlit pour des graphiques interactifs.
 
 ---

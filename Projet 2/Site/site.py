@@ -194,6 +194,29 @@ def formulaire_connexion():
                 st.rerun()
 
 
+def formulaire_suppression(utilisateur):
+    with st.expander("Supprimer mon compte"), st.form("suppression"):
+        st.write(
+            "Votre compte, vos favoris, votre liste d'envies et vos avis seront "
+            "effacés **définitivement**."
+        )
+        mot_de_passe = st.text_input(
+            "Confirmez avec votre mot de passe",
+            type="password",
+            key="suppression_password",
+            max_chars=MDP_MAX,
+        )
+        if st.form_submit_button("Supprimer définitivement"):
+            try:
+                comptes.supprimer(utilisateur, mot_de_passe)
+            except ErreurCompte as erreur:
+                st.error(erreur)
+            else:
+                st.session_state.clear()
+                st.session_state["compte_supprime"] = True
+                st.rerun()
+
+
 def barre_laterale(utilisateur):
     """Affiche la barre latérale et renvoie la page choisie."""
     with st.sidebar:
@@ -201,7 +224,10 @@ def barre_laterale(utilisateur):
             st.title("Mon compte")
             st.write(f"Connecté en tant que : {echapper(utilisateur.nom)}")
             st.button("Se déconnecter", on_click=st.session_state.clear)
+            formulaire_suppression(utilisateur)
         else:
+            if st.session_state.pop("compte_supprime", False):
+                st.success("Votre compte et toutes ses données ont été supprimés.")
             st.title("Connexion / Inscription")
             if st.radio("Choisissez une option", ["Connexion", "Inscription"]) == "Connexion":
                 formulaire_connexion()
@@ -430,6 +456,10 @@ PAGES = {
 catalogue = charger_catalogue()
 comptes = ouvrir_comptes()
 utilisateur_connecte = st.session_state.get("utilisateur")
+if utilisateur_connecte and not comptes.existe(utilisateur_connecte):
+    # Compte supprimé depuis un autre onglet.
+    st.session_state.clear()
+    utilisateur_connecte = None
 page = barre_laterale(utilisateur_connecte)
 
 if utilisateur_connecte:

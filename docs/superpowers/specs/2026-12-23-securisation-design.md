@@ -23,10 +23,11 @@ Rendre l'application sûre, exécutable sur toute machine et sans plantage, en g
 - **Blocage :** 15 minutes après 5 échecs, même réponse pour un compte inexistant.
 - **Affichage :** textes venant de TMDB ou des utilisateurs toujours échappés.
 - **Avis :** un par personne et par film (modifiable), visibles de tous les connectés.
+- **Suppression de compte :** confirmée par mot de passe ; efface aussi listes et avis, et ferme les autres sessions.
 - **Recherche :** insensible aux accents et à la casse, choix par titre et année.
 - **« Mes films » :** favoris et liste d'envies, avec retrait.
 - **« À l'affiche » :** indique qu'il s'agit des sorties France.
 - **Cache :** 24 h pour les films, 1 h pour l'affiche et le quiz.
 
 ## Hors périmètre
-Connexion conservée après rechargement de la page, suppression de compte, récupération de mot de passe, réécriture de l'historique Git, refonte visuelle.
+Connexion conservée après rechargement de la page, récupération de mot de passe, réécriture de l'historique Git, refonte visuelle.

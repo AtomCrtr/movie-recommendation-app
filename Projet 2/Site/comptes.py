@@ -89,6 +89,8 @@ class Comptes:
         base = sqlite3.connect(self._chemin, timeout=10)
         try:
             base.execute("PRAGMA foreign_keys = ON")
+            # Les données supprimées sont aussi effacées du fichier.
+            base.execute("PRAGMA secure_delete = ON")
             with base:
                 yield base
         finally:
@@ -109,13 +111,16 @@ class Comptes:
             )
         sel = secrets.token_bytes(16)
         empreinte = _empreinte(mot_de_passe, sel)
+        # Aléatoire : SQLite réattribuerait sinon le numéro d'un compte supprimé, et une
+        # session restée ouverte sur l'ancien compte accéderait au nouveau.
+        ident = secrets.randbits(62)
         try:
             with self._base() as base:
-                curseur = base.execute(
-                    "INSERT INTO utilisateurs (cle, nom, sel, empreinte) VALUES (?, ?, ?, ?)",
-                    (nom.casefold(), nom, sel, empreinte),
+                base.execute(
+                    "INSERT INTO utilisateurs (id, cle, nom, sel, empreinte) VALUES (?, ?, ?, ?, ?)",
+                    (ident, nom.casefold(), nom, sel, empreinte),
                 )
-                return Utilisateur(curseur.lastrowid, nom)
+                return Utilisateur(ident, nom)
         except sqlite3.IntegrityError:
             raise ErreurCompte("Ce nom d'utilisateur existe déjà.") from None
 
@@ -133,6 +138,19 @@ class Comptes:
         with self._base() as base:
             base.execute("DELETE FROM echecs WHERE cle = ?", (cle,))
         return Utilisateur(ident, nom_affiche)
+
+    def existe(self, utilisateur):
+        with self._base() as base:
+            requete = "SELECT 1 FROM utilisateurs WHERE id = ?"
+            return base.execute(requete, (utilisateur.id,)).fetchone() is not None
+
+    def supprimer(self, utilisateur, mot_de_passe):
+        """Efface le compte, ses listes et ses avis, après vérification du mot de passe."""
+        if self.connecter(utilisateur.nom, mot_de_passe).id != utilisateur.id:
+            raise ErreurCompte("Ce compte n'existe plus.")
+        with self._base() as base:
+            # Les listes et avis suivent (ON DELETE CASCADE).
+            base.execute("DELETE FROM utilisateurs WHERE id = ?", (utilisateur.id,))
 
     def _reserver_essai(self, cle):
         """Compte l'essai avant de vérifier le mot de passe.
@@ -153,12 +171,14 @@ class Comptes:
             )
 
     # --- Favoris (« favori ») et liste d'envies (« envie ») ---
+    # « SELECT ... FROM utilisateurs » : sans effet si le compte vient d'être supprimé.
 
     def ajouter(self, utilisateur, liste, tconst):
         with self._base() as base:
             base.execute(
-                "INSERT INTO listes VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-                (utilisateur, liste, tconst),
+                "INSERT INTO listes SELECT id, ?, ? FROM utilisateurs WHERE id = ? "
+                "ON CONFLICT DO NOTHING",
+                (liste, tconst, utilisateur),
             )
 
     def retirer(self, utilisateur, liste, tconst):
@@ -187,9 +207,10 @@ class Comptes:
             raise ErreurCompte(f"Votre avis ne peut pas dépasser {AVIS_MAX} caractères.")
         with self._base() as base:
             base.execute(
-                "INSERT INTO avis VALUES (?, ?, ?, ?) ON CONFLICT (utilisateur, tconst) "
+                "INSERT INTO avis SELECT id, ?, ?, ? FROM utilisateurs WHERE id = ? "
+                "ON CONFLICT (utilisateur, tconst) "
                 "DO UPDATE SET note = excluded.note, texte = excluded.texte",
-                (utilisateur, tconst, note, texte),
+                (tconst, note, texte, utilisateur),
             )
 
     def avis(self, tconst):
