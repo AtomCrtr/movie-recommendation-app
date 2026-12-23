@@ -9,11 +9,12 @@ from pathlib import Path
 import streamlit as st
 
 from catalogue import Catalogue, etiquettes
-from comptes import AVIS_MAX, MDP_MAX, MDP_MIN, Comptes, ErreurCompte
+from comptes import AVIS_MAX, MDP_MAX, MDP_MIN, SESSION_SECONDES, Comptes, ErreurCompte
 from tmdb import TMDB, ErreurTMDB, url_affiche
 
 DOSSIER = Path(__file__).resolve().parent
 JOUR, HEURE = 24 * 3600, 3600
+COOKIE = "cinematch_session"
 GENRES = {
     "Action": 28,
     "Comédie": 35,
@@ -165,6 +166,47 @@ def annee_sortie(film):
 
 
 # --- Connexion ---
+def retrouver_utilisateur():
+    """Utilisateur de cette session, ou celui du cookie « Rester connecté »."""
+    utilisateur = st.session_state.get("utilisateur")
+    if utilisateur:
+        if comptes.existe(utilisateur):
+            return utilisateur
+        oublier_utilisateur()  # Compte supprimé depuis un autre onglet.
+        return None
+    jeton = st.context.cookies.get(COOKIE)
+    utilisateur = comptes.retrouver_session(jeton) if jeton else None
+    if utilisateur:
+        st.session_state["utilisateur"] = utilisateur
+    return utilisateur
+
+
+def oublier_utilisateur():
+    """Déconnecte et annule le jeton, pour que l'ancien cookie ne serve plus à rien."""
+    for jeton in (st.session_state.get("cookie"), st.context.cookies.get(COOKIE)):
+        if jeton:
+            comptes.fermer_session(jeton)
+    st.session_state.clear()
+    st.session_state["cookie"] = ""
+
+
+def synchroniser_cookie():
+    """Pose le cookie après une connexion durable, l'efface après une déconnexion.
+
+    Streamlit ne sait pas poser de cookie : il faut passer par JavaScript. La valeur
+    vient toujours de comptes.ouvrir_session, jamais du navigateur.
+    """
+    jeton = st.session_state.get("cookie")
+    if jeton is None:
+        return
+    duree = SESSION_SECONDES if jeton else 0
+    st.html(
+        f"<script>document.cookie = '{COOKIE}={jeton}; Max-Age={duree}; Path=/; SameSite=Strict'"
+        " + (location.protocol === 'https:' ? '; Secure' : '');</script>",
+        unsafe_allow_javascript=True,
+    )
+
+
 def formulaire_inscription():
     with st.form("inscription"):
         nom = st.text_input("Nom d'utilisateur", key="signup_username", max_chars=30)
@@ -189,12 +231,20 @@ def formulaire_connexion():
         mot_de_passe = st.text_input(
             "Mot de passe", type="password", key="login_password", max_chars=MDP_MAX
         )
+        rester = st.checkbox(
+            "Rester connecté 30 jours",
+            key="login_rester",
+            help="À éviter sur un ordinateur partagé",
+        )
         if st.form_submit_button("Se connecter"):
             try:
-                st.session_state["utilisateur"] = comptes.connecter(nom, mot_de_passe)
+                utilisateur = comptes.connecter(nom, mot_de_passe)
             except ErreurCompte as erreur:
                 st.error(erreur)
             else:
+                st.session_state["utilisateur"] = utilisateur
+                if rester:
+                    st.session_state["cookie"] = comptes.ouvrir_session(utilisateur)
                 st.rerun()
 
 
@@ -216,7 +266,7 @@ def formulaire_suppression(utilisateur):
             except ErreurCompte as erreur:
                 st.error(erreur)
             else:
-                st.session_state.clear()
+                oublier_utilisateur()
                 st.session_state["compte_supprime"] = True
                 st.rerun()
 
@@ -227,7 +277,7 @@ def barre_laterale(utilisateur):
         if utilisateur:
             st.title("Mon compte")
             st.write(f"Connecté en tant que : {echapper(utilisateur.nom)}")
-            st.button("Se déconnecter", on_click=st.session_state.clear)
+            st.button("Se déconnecter", on_click=oublier_utilisateur)
             formulaire_suppression(utilisateur)
         else:
             if st.session_state.pop("compte_supprime", False):
@@ -245,7 +295,9 @@ def barre_laterale(utilisateur):
 personnalisées basées sur les données IMDb et TMDB. Découvrez des films qui correspondent à vos goûts !
 """
         )
-        return st.selectbox("Naviguer", list(PAGES))
+        page_choisie = st.selectbox("Naviguer", list(PAGES))
+        synchroniser_cookie()
+        return page_choisie
 
 
 # --- Page d'accueil ---
@@ -459,11 +511,7 @@ PAGES = {
 # --- Déroulement ---
 catalogue = charger_catalogue()
 comptes = ouvrir_comptes()
-utilisateur_connecte = st.session_state.get("utilisateur")
-if utilisateur_connecte and not comptes.existe(utilisateur_connecte):
-    # Compte supprimé depuis un autre onglet.
-    st.session_state.clear()
-    utilisateur_connecte = None
+utilisateur_connecte = retrouver_utilisateur()
 page = barre_laterale(utilisateur_connecte)
 
 if utilisateur_connecte:

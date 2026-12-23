@@ -1,5 +1,7 @@
 """Tests de bout en bout : la vraie page, avec un faux TMDB."""
 
+import re
+
 import pytest
 import requests
 import streamlit as st
@@ -43,6 +45,14 @@ def reseau(monkeypatch, tmp_path):
 
     monkeypatch.setattr(tmdb.requests, "get", get)
     return etat
+
+
+@pytest.fixture(autouse=True)
+def cookies(monkeypatch):
+    """Cookies envoyés par le navigateur à l'ouverture de la page."""
+    envoyes = {}
+    monkeypatch.setattr(type(st.context), "cookies", property(lambda _: envoyes))
+    return envoyes
 
 
 def ouvrir():
@@ -202,3 +212,40 @@ def test_compte_supprime_depuis_un_autre_onglet(reseau):
     supprimer(connecter(ouvrir()), MDP)
     bouton(onglet, "🌟 Ajouter aux Favoris").click().run()
     assert not onglet.exception and "utilisateur" not in onglet.session_state
+
+
+def jeton_pose(at):
+    return re.search(r"cinematch_session=([\w-]*);", " ".join(html(at))).group(1)
+
+
+def rester_connecte():
+    at = nouveau()
+    bouton(at, "Se déconnecter").click().run()
+    at.checkbox(key="login_rester").check()
+    return connecter(at)
+
+
+def test_pas_de_cookie_sans_accord(reseau, cookies):
+    assert html(nouveau()) == []
+
+
+def test_rester_connecte_apres_rechargement(reseau, cookies):
+    cookies["cinematch_session"] = jeton_pose(rester_connecte())
+    at = ouvrir()
+    assert not at.exception and at.session_state["utilisateur"].nom == "bob"
+
+    bouton(at, "Se déconnecter").click().run()
+    assert "utilisateur" not in at.session_state
+    assert jeton_pose(at) == "" and "Max-Age=0" in html(at)[0]
+    assert "utilisateur" not in ouvrir().session_state  # même si l'ancien cookie revient
+
+
+def test_suppression_efface_le_cookie(reseau, cookies):
+    at = supprimer(rester_connecte(), MDP)
+    assert jeton_pose(at) == ""
+
+
+def test_cookie_falsifie(reseau, cookies):
+    cookies["cinematch_session"] = "'; alert(1); '"
+    at = ouvrir()
+    assert not at.exception and "utilisateur" not in at.session_state and html(at) == []

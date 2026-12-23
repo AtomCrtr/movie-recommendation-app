@@ -84,6 +84,7 @@
 ### 👤 Comptes
 - Favoris, liste d'envies et avis conservés d'une visite à l'autre.
 - Les avis sont visibles par tous les utilisateurs connectés.
+- Option « Rester connecté 30 jours », annulée à la déconnexion. Sans elle, recharger la page déconnecte.
 - Suppression du compte et de toutes ses données depuis la barre latérale, confirmée par mot de passe.
 
 ---

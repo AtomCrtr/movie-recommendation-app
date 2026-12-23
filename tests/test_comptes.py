@@ -143,3 +143,36 @@ def test_ancienne_session_sans_acces_au_nouveau_compte(comptes):
     comptes.ajouter(ancien.id, "favori", "tt1")  # sans effet, sans erreur
     comptes.noter(ancien.id, "tt1", 5, "")
     assert comptes.lister(nouveau.id, "favori") == [] and comptes.avis("tt1") == []
+
+
+def test_session_retrouvee_puis_fermee(comptes, tmp_path, horloge):
+    a = comptes.inscrire("bob", MDP)
+    jeton, autre = comptes.ouvrir_session(a), comptes.ouvrir_session(a)
+    assert jeton != autre and len(jeton) >= 43
+    relance = Comptes(tmp_path / "d" / "c.db", maintenant=lambda: horloge[0])
+    assert relance.retrouver_session(jeton) == a
+    assert jeton.encode() not in (tmp_path / "d" / "c.db").read_bytes()
+    comptes.fermer_session(jeton)
+    assert comptes.retrouver_session(jeton) is None
+    assert comptes.retrouver_session(autre) == a
+
+
+@pytest.mark.parametrize("jeton", ["", "inconnu", "é" * 10, "x" * 100_000])
+def test_session_inconnue(comptes, jeton):
+    assert comptes.retrouver_session(jeton) is None
+    comptes.fermer_session(jeton)
+
+
+def test_session_expire(comptes, horloge):
+    jeton = comptes.ouvrir_session(comptes.inscrire("bob", MDP))
+    horloge[0] += 30 * 86400 - 1
+    assert comptes.retrouver_session(jeton)
+    horloge[0] += 1
+    assert comptes.retrouver_session(jeton) is None
+
+
+def test_suppression_ferme_les_sessions(comptes):
+    a = comptes.inscrire("bob", MDP)
+    jeton = comptes.ouvrir_session(a)
+    comptes.supprimer(a, MDP)
+    assert comptes.retrouver_session(jeton) is None

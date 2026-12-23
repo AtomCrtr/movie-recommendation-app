@@ -16,6 +16,7 @@ MDP_MIN, MDP_MAX = 8, 128
 AVIS_MAX = 1000
 ECHECS_MAX = 5
 BLOCAGE_SECONDES = 15 * 60
+SESSION_SECONDES = 30 * 24 * 3600
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS utilisateurs (
@@ -28,6 +29,11 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
 CREATE TABLE IF NOT EXISTS echecs (
     cle TEXT PRIMARY KEY,
     nombre INTEGER NOT NULL,
+    expire REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    empreinte BLOB PRIMARY KEY,
+    utilisateur INTEGER NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
     expire REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS listes (
@@ -71,6 +77,11 @@ def _empreinte(mot_de_passe, sel):
     # Tronqué à la longueur maximale : un texte géant ne doit rien coûter de plus.
     texte = unicodedata.normalize("NFKC", mot_de_passe[: MDP_MAX + 1])
     return hashlib.scrypt(texte.encode("utf-8", "replace"), salt=sel, n=2**14, r=8, p=5)
+
+
+def _empreinte_jeton(jeton):
+    # Un hachage simple suffit : le jeton est aléatoire, donc impossible à deviner.
+    return hashlib.sha256(jeton.encode("utf-8", "replace")).digest()
 
 
 class Comptes:
@@ -153,7 +164,7 @@ class Comptes:
         if verifie.id != utilisateur.id:
             raise ErreurCompte("Ce compte n'existe plus.")
         with self._base() as base:
-            # Les listes et avis suivent (ON DELETE CASCADE).
+            # Les sessions, listes et avis suivent (ON DELETE CASCADE).
             base.execute("DELETE FROM utilisateurs WHERE id = ?", (utilisateur.id,))
 
     def _reserver_essai(self, cle):
@@ -173,6 +184,34 @@ class Comptes:
                 "ON CONFLICT (cle) DO UPDATE SET nombre = nombre + 1, expire = excluded.expire",
                 (cle, maintenant + BLOCAGE_SECONDES),
             )
+
+    # --- Sessions « Rester connecté » ---
+
+    def ouvrir_session(self, utilisateur):
+        """Renvoie un jeton secret ; seule son empreinte est conservée."""
+        jeton = secrets.token_urlsafe(32)
+        maintenant = self._maintenant()
+        with self._base() as base:
+            base.execute("DELETE FROM sessions WHERE expire <= ?", (maintenant,))
+            base.execute(
+                "INSERT INTO sessions SELECT ?, id, ? FROM utilisateurs WHERE id = ?",
+                (_empreinte_jeton(jeton), maintenant + SESSION_SECONDES, utilisateur.id),
+            )
+        return jeton
+
+    def retrouver_session(self, jeton):
+        """Utilisateur associé au jeton, ou None s'il est inconnu, expiré ou fermé."""
+        with self._base() as base:
+            ligne = base.execute(
+                "SELECT u.id, u.nom FROM sessions s JOIN utilisateurs u ON u.id = s.utilisateur "
+                "WHERE s.empreinte = ? AND s.expire > ?",
+                (_empreinte_jeton(jeton), self._maintenant()),
+            ).fetchone()
+        return Utilisateur(*ligne) if ligne else None
+
+    def fermer_session(self, jeton):
+        with self._base() as base:
+            base.execute("DELETE FROM sessions WHERE empreinte = ?", (_empreinte_jeton(jeton),))
 
     # --- Favoris (« favori ») et liste d'envies (« envie ») ---
     # « SELECT ... FROM utilisateurs » : sans effet si le compte vient d'être supprimé.
