@@ -1,0 +1,3 @@
+[client]
+# Les détails techniques restent dans le terminal, jamais à l'écran des visiteurs.
+showErrorDetails = "none"
