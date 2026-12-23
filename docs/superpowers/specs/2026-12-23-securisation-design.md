@@ -25,6 +25,7 @@ Rendre l'application sûre, exécutable sur toute machine et sans plantage, en g
 - **Avis :** un par personne et par film (modifiable), visibles de tous les connectés.
 - **Suppression de compte :** confirmée par mot de passe ; efface aussi listes et avis, et ferme les autres sessions.
 - **« Rester connecté » :** facultatif, 30 jours ; jeton aléatoire dont seule l'empreinte est en base, annulé à la déconnexion. Cookie `SameSite=Strict`, `Secure` en HTTPS ; pas `HttpOnly`, car Streamlit oblige à le poser en JavaScript.
+- **« Essayer sans compte » :** tout est accessible sauf les favoris, la liste d'envies et les avis, y compris leur lecture.
 - **Recherche :** insensible aux accents et à la casse, choix par titre et année.
 - **« Mes films » :** favoris et liste d'envies, avec retrait.
 - **« À l'affiche » :** indique qu'il s'agit des sorties France.
